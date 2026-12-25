@@ -1,0 +1,26 @@
+[package]
+name = "cargo-cancel-audit"
+version = "0.1.0"
+edition = "2024"
+description = "Deterministic static analyzer for Tokio cancellation safety in Rust"
+license = "MIT OR Apache-2.0"
+
+[[bin]]
+name = "cargo-cancel-audit"
+path = "src/main.rs"
+
+[dependencies]
+ariadne = "0.5"
+cargo_metadata = "0.19"
+clap = { version = "4", features = ["derive"] }
+globset = "0.4"
+ignore = "0.4"
+proc-macro2 = { version = "1", features = ["span-locations"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+syn = { version = "2", features = ["full", "visit", "extra-traits", "parsing"] }
+thiserror = "2"
+toml = "0.8"
+
+[dev-dependencies]
+tempfile = "3"
