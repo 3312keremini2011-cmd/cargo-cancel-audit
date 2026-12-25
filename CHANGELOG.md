@@ -2,6 +2,11 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.1] - 2026-12-25
+
+### Fixed
+- Unified both macOS release targets (`aarch64-apple-darwin` and `x86_64-apple-darwin`) onto a single `macos-latest` runner in `.github/workflows/release.yml` to avoid GitHub runner queue cancellations.
+
 ## [0.3.0] - 2026-12-25
 
 ### Added

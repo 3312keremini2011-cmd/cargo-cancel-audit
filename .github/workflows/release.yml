@@ -10,53 +10,59 @@ permissions:
 
 jobs:
   build:
-    name: Build (${{ matrix.target }})
+    name: Build (${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
+          - label: linux-x86_64
+            os: ubuntu-latest
+            targets: x86_64-unknown-linux-gnu
             archive: tar.gz
-          - os: macos-latest
-            target: aarch64-apple-darwin
+          - label: macos-universal
+            os: macos-latest
+            targets: aarch64-apple-darwin,x86_64-apple-darwin
             archive: tar.gz
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            archive: tar.gz
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
+          - label: windows-x86_64
+            os: windows-latest
+            targets: x86_64-pc-windows-msvc
             archive: zip
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.targets }}
       - uses: Swatinem/rust-cache@v2
-      - name: Build release binary
-        run: cargo build --release --locked --target ${{ matrix.target }}
-      - name: Package & checksum (unix)
+      - name: Build, package & checksum (unix)
         if: matrix.archive == 'tar.gz'
         shell: bash
         run: |
-          BIN="cargo-cancel-audit-${{ github.ref_name }}-${{ matrix.target }}"
-          mkdir -p "dist/$BIN"
-          cp "target/${{ matrix.target }}/release/cargo-cancel-audit" "dist/$BIN/"
-          cp README.md LICENSE-MIT LICENSE-APACHE "dist/$BIN/"
-          tar -C dist -czf "dist/$BIN.tar.gz" "$BIN"
-          if command -v sha256sum >/dev/null 2>&1; then
-            (cd dist && sha256sum "$BIN.tar.gz" > "$BIN.tar.gz.sha256")
-          else
-            (cd dist && shasum -a 256 "$BIN.tar.gz" > "$BIN.tar.gz.sha256")
-          fi
-      - name: Package & checksum (windows)
+          mkdir -p dist
+          IFS=',' read -ra TARGET_LIST <<< "${{ matrix.targets }}"
+          for TARGET in "${TARGET_LIST[@]}"; do
+            cargo build --release --locked --target "$TARGET"
+            BIN="cargo-cancel-audit-${{ github.ref_name }}-${TARGET}"
+            mkdir -p "dist/$BIN"
+            cp "target/${TARGET}/release/cargo-cancel-audit" "dist/$BIN/"
+            cp README.md LICENSE-MIT LICENSE-APACHE "dist/$BIN/"
+            tar -C dist -czf "dist/$BIN.tar.gz" "$BIN"
+            if command -v sha256sum >/dev/null 2>&1; then
+              (cd dist && sha256sum "$BIN.tar.gz" > "$BIN.tar.gz.sha256")
+            else
+              (cd dist && shasum -a 256 "$BIN.tar.gz" > "$BIN.tar.gz.sha256")
+            fi
+          done
+      - name: Build, package & checksum (windows)
         if: matrix.archive == 'zip'
         shell: pwsh
         run: |
-          $BIN = "cargo-cancel-audit-${{ github.ref_name }}-${{ matrix.target }}"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          $TARGET = "${{ matrix.targets }}"
+          cargo build --release --locked --target $TARGET
+          $BIN = "cargo-cancel-audit-${{ github.ref_name }}-${TARGET}"
           New-Item -ItemType Directory -Force -Path "dist/$BIN" | Out-Null
-          Copy-Item "target/${{ matrix.target }}/release/cargo-cancel-audit.exe" "dist/$BIN/"
+          Copy-Item "target/${TARGET}/release/cargo-cancel-audit.exe" "dist/$BIN/"
           Copy-Item README.md, LICENSE-MIT, LICENSE-APACHE "dist/$BIN/"
           Compress-Archive -Path "dist/$BIN" -DestinationPath "dist/$BIN.zip"
           $HASH = (Get-FileHash -Algorithm SHA256 "dist/$BIN.zip").Hash.ToLower()
