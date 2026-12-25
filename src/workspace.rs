@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use cargo_metadata::MetadataCommand;
 use globset::{Glob, GlobSet, GlobSetBuilder};
@@ -65,6 +66,82 @@ pub fn discover_targets(
     }
 
     Ok(targets)
+}
+
+/// Returns the canonical paths of `.rs` files added, copied, modified, or
+/// renamed relative to `git_ref`, plus untracked `.rs` files.
+pub fn collect_git_diff_files(path: &Path, git_ref: &str) -> Result<HashSet<PathBuf>, AuditError> {
+    let dir = if path.is_file() {
+        path.parent().unwrap_or_else(|| Path::new("."))
+    } else {
+        path
+    };
+
+    let root_out = Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .map_err(|e| AuditError::Metadata(format!("failed to invoke git: {e}")))?;
+
+    if !root_out.status.success() {
+        let stderr = String::from_utf8_lossy(&root_out.stderr);
+        return Err(AuditError::Metadata(format!(
+            "not a git repository (or git failed): {}",
+            stderr.trim()
+        )));
+    }
+
+    let repo_root = PathBuf::from(String::from_utf8_lossy(&root_out.stdout).trim());
+    let mut changed = HashSet::new();
+
+    let diff_out = Command::new("git")
+        .arg("-C")
+        .arg(&repo_root)
+        .args(["diff", "--name-only", "--diff-filter=ACMR", git_ref])
+        .output()
+        .map_err(|e| AuditError::Metadata(format!("failed to run git diff: {e}")))?;
+
+    if !diff_out.status.success() {
+        let stderr = String::from_utf8_lossy(&diff_out.stderr);
+        return Err(AuditError::Metadata(format!(
+            "git diff against '{git_ref}' failed: {}",
+            stderr.trim()
+        )));
+    }
+
+    for line in String::from_utf8_lossy(&diff_out.stdout).lines() {
+        let rel = line.trim();
+        if rel.is_empty() {
+            continue;
+        }
+        let full = repo_root.join(rel);
+        if full.extension().and_then(|e| e.to_str()) == Some("rs") && full.exists() {
+            changed.insert(full.canonicalize().unwrap_or(full));
+        }
+    }
+
+    let untracked_out = Command::new("git")
+        .arg("-C")
+        .arg(&repo_root)
+        .args(["ls-files", "--others", "--exclude-standard"])
+        .output()
+        .map_err(|e| AuditError::Metadata(format!("failed to run git ls-files: {e}")))?;
+
+    if untracked_out.status.success() {
+        for line in String::from_utf8_lossy(&untracked_out.stdout).lines() {
+            let rel = line.trim();
+            if rel.is_empty() {
+                continue;
+            }
+            let full = repo_root.join(rel);
+            if full.extension().and_then(|e| e.to_str()) == Some("rs") && full.exists() {
+                changed.insert(full.canonicalize().unwrap_or(full));
+            }
+        }
+    }
+
+    Ok(changed)
 }
 
 fn build_globset(ignore_globs: &[String], root: &Path) -> Result<GlobSet, AuditError> {
@@ -425,7 +502,7 @@ mod tests {
                     .strip_prefix(dir.path())
                     .unwrap()
                     .to_string_lossy()
-                    .to_string()
+                    .replace('\\', "/")
             })
             .collect();
         assert_eq!(default_names, vec!["src/lib.rs"]);

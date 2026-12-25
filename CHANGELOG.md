@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.3.0] - 2026-12-25
+
+### Added
+- `--git-diff <REF>` flag to report findings only in `.rs` files changed relative to a git ref (plus untracked `.rs` files) while keeping full crate visibility for transitive call-graph resolution.
+- File-level suppression directives: `// cancel-audit: ignore-file` and `// cancel-audit: ignore-file[CA001, CA201]`.
+- `[package.metadata.binstall]` metadata for fast pre-built installs via `cargo binstall cargo-cancel-audit`.
+- `install.sh` one-line installer with SHA-256 checksum verification for Linux and macOS.
+- Cross-platform GitHub Actions CI matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`) and multi-target release workflow (`x86_64-unknown-linux-gnu`, `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`) with `.sha256` checksums.
+- Community templates: `CONTRIBUTING.md`, bug report and feature request issue templates.
+
 ## [0.2.0] - 2026-12-25
 
 ### Added

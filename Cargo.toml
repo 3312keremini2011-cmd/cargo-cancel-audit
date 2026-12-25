@@ -1,10 +1,12 @@
 [package]
 name = "cargo-cancel-audit"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 description = "Deterministic static analyzer for Tokio cancellation safety in Rust"
 license = "MIT OR Apache-2.0"
 readme = "README.md"
+repository = "https://github.com/3312keremini2011-cmd/cargo-cancel-audit"
+documentation = "https://github.com/3312keremini2011-cmd/cargo-cancel-audit#readme"
 keywords = ["tokio", "async", "lint", "cargo-subcommand", "cancel-safety"]
 categories = ["development-tools::cargo-plugins", "asynchronous"]
 exclude = [".github/", "tests/fixtures/sample_workspace/target/"]
@@ -12,6 +14,15 @@ exclude = [".github/", "tests/fixtures/sample_workspace/target/"]
 [[bin]]
 name = "cargo-cancel-audit"
 path = "src/main.rs"
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.tar.gz"
+bin-dir = "{ name }-v{ version }-{ target }/{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.zip"
+pkg-fmt = "zip"
 
 [dependencies]
 ariadne = "0.5"

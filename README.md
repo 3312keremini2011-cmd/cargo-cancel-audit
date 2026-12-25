@@ -1,12 +1,34 @@
 # `cargo-cancel-audit`
 
+[![CI](https://github.com/3312keremini2011-cmd/cargo-cancel-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/3312keremini2011-cmd/cargo-cancel-audit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/3312keremini2011-cmd/cargo-cancel-audit)](https://github.com/3312keremini2011-cmd/cargo-cancel-audit/releases)
+[![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
+
 Deterministic static analyzer for **Tokio cancellation safety** in Rust. It detects direct and transitive (crate-local `async fn`) cancel-unsafe calls inside `tokio::select!`, `futures::select!` / `select_biased!`, `tokio::try_join!` / `futures::try_join!`, and `tokio::time::timeout` / `timeout_at` using `stable` Rust — no nightly compiler APIs, LLM, GPU, or network calls at runtime.
 
 ## Install
 
+### Option 1: One-line installer (Linux / macOS, pre-built binary + SHA-256 check)
+
 ```bash
-cargo install --path .
+curl -fsSL https://raw.githubusercontent.com/3312keremini2011-cmd/cargo-cancel-audit/main/install.sh | sh
 ```
+
+### Option 2: `cargo-binstall` (pre-built binary)
+
+```bash
+cargo binstall --git https://github.com/3312keremini2011-cmd/cargo-cancel-audit cargo-cancel-audit
+```
+
+### Option 3: Build from source via Cargo
+
+```bash
+cargo install --git https://github.com/3312keremini2011-cmd/cargo-cancel-audit
+```
+
+### Option 4: Download directly
+
+Grab pre-built archives (Linux x86_64, macOS Apple Silicon & Intel, Windows x86_64) and `.sha256` checksums from the [Releases](https://github.com/3312keremini2011-cmd/cargo-cancel-audit/releases) page.
 
 ## Usage
 
@@ -15,6 +37,9 @@ Run as a Cargo subcommand or standalone binary:
 ```bash
 # Audit current workspace (human-readable ariadne diagnostics)
 cargo cancel-audit
+
+# PR / incremental CI: only report findings in files changed since origin/main
+cargo cancel-audit --git-diff origin/main
 
 # Audit a specific crate or file
 cargo cancel-audit path/to/crate_or_file.rs
@@ -82,11 +107,17 @@ Cancel-safe operations such as `read`, `read_buf`, `read_u8`, `read_i8`, `read_u
 - **Ambiguity-safe call-graph:** Transitive `async fn` resolution skips generic method names (`run`, `read`, `write`, `send`, etc.) across files and refuses to guess when multiple files define the same method name.
 - **Crate & test isolation:** Uses `cargo_metadata --no-deps` to isolate non-Tokio crates and skips `tests/`, `benches/`, `examples/`, and external `#[cfg(test)] mod <name>;` files by default.
 
-## Inline Suppressions
+## Inline & File Suppressions
 
 Use comments (no `rustc` `unknown_lints` warnings):
 
 ```rust
+// Suppress all rules for the entire file:
+// cancel-audit: ignore-file -- legacy generated module
+
+// Or suppress specific rules for the entire file:
+// cancel-audit: ignore-file[CA201, CA203]
+
 tokio::select! {
     _ = reader.read_exact(&mut buf) => {} // cancel-audit: ignore
     // cancel-audit: ignore[CA001] -- stream is discarded on cancel
@@ -139,6 +170,10 @@ Benchmarked on **717 production Rust files** (995 including tests/examples) acro
   with:
     sarif_file: cancel-audit.sarif
 ```
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

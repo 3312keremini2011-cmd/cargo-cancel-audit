@@ -513,3 +513,125 @@ pub async fn oku<R: AsyncReadExt + Unpin>(r: &mut R) {
     );
     assert!(stdout.contains("Scanned 2 files: 1 error(s)"));
 }
+
+#[test]
+fn test_file_level_ignore_directive() {
+    let dir = tempfile::tempdir().unwrap();
+    let ignore_all = dir.path().join("all_ignored.rs");
+    std::fs::write(
+        &ignore_all,
+        r#"// cancel-audit: ignore-file -- legacy module
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+pub async fn legacy<R: AsyncReadExt + Unpin, W: AsyncWriteExt + Unpin>(r: &mut R, w: &mut W) {
+    let mut b = [0u8; 8];
+    tokio::select! {
+        _ = r.read_exact(&mut b) => {}
+        _ = w.write_all(&b) => {}
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let ignore_one = dir.path().join("one_ignored.rs");
+    std::fs::write(
+        &ignore_one,
+        r#"// cancel-audit: ignore-file[CA001] -- read_exact ok here
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+pub async fn partial<R: AsyncReadExt + Unpin, W: AsyncWriteExt + Unpin>(r: &mut R, w: &mut W) {
+    let mut b = [0u8; 8];
+    tokio::select! {
+        _ = r.read_exact(&mut b) => {}
+        _ = w.write_all(&b) => {}
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let out = bin()
+        .args([dir.path().to_str().unwrap(), "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let findings = doc["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "expected only CA005: {findings:#?}");
+    assert_eq!(findings[0]["rule_id"], "CA005");
+}
+
+#[test]
+fn test_git_diff_only_reports_changed_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let run_git = |args: &[&str]| {
+        let status = Command::new("git")
+            .arg("-C")
+            .arg(dir.path())
+            .args(args)
+            .status()
+            .expect("git command");
+        assert!(status.success(), "git {args:?} failed");
+    };
+
+    run_git(&["init"]);
+    run_git(&["config", "user.name", "Test User"]);
+    run_git(&["config", "user.email", "test@example.com"]);
+
+    std::fs::write(
+        dir.path().join("old_bad.rs"),
+        r#"use tokio::io::AsyncReadExt;
+pub async fn old<R: AsyncReadExt + Unpin>(r: &mut R) {
+    let mut b = [0u8; 8];
+    tokio::select! {
+        _ = r.read_exact(&mut b) => {}
+    }
+}
+"#,
+    )
+    .unwrap();
+    run_git(&["add", "old_bad.rs"]);
+    run_git(&["commit", "-m", "initial"]);
+
+    std::fs::write(
+        dir.path().join("new_bad.rs"),
+        r#"use tokio::io::AsyncWriteExt;
+pub async fn fresh<W: AsyncWriteExt + Unpin>(w: &mut W) {
+    let b = [0u8; 8];
+    tokio::select! {
+        _ = w.write_all(&b) => {}
+    }
+}
+"#,
+    )
+    .unwrap();
+    run_git(&["add", "new_bad.rs"]);
+    run_git(&["commit", "-m", "add new_bad"]);
+
+    let out = bin()
+        .args([
+            dir.path().to_str().unwrap(),
+            "--git-diff",
+            "HEAD~1",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stderr: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["summary"]["files_scanned"], 1);
+    let findings = doc["findings"].as_array().unwrap();
+    assert_eq!(findings.len(), 1, "expected only new_bad.rs: {findings:#?}");
+    assert_eq!(findings[0]["rule_id"], "CA005");
+    assert!(
+        findings[0]["span"]["file"]
+            .as_str()
+            .unwrap()
+            .contains("new_bad.rs")
+    );
+}

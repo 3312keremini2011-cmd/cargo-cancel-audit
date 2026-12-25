@@ -48,6 +48,10 @@ pub struct CliArgs {
     #[arg(long, default_value_t = 2)]
     pub max_depth: usize,
 
+    /// Only report findings in Rust files changed relative to the given git ref (e.g. origin/main).
+    #[arg(long, value_name = "REF")]
+    pub git_diff: Option<String>,
+
     /// Path to a cancel-audit.toml configuration file.
     #[arg(long)]
     pub config: Option<PathBuf>,
