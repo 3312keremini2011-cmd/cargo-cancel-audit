@@ -7,9 +7,12 @@ use syn::{Expr, File, Ident, Item, Local, LocalInit, Pat, Token, UseTree};
 pub struct FileImports {
     pub uses_tokio: bool,
     pub imports_select: bool,
+    pub imports_try_join: bool,
+    pub imports_futures_select: bool,
     pub imports_timeout: bool,
     pub imports_mpsc: bool,
     pub imports_io_copy: bool,
+    pub imports_barrier: bool,
 }
 
 impl FileImports {
@@ -63,15 +66,25 @@ impl FileImports {
                     match prefix.as_slice() {
                         [a] if a == "tokio" => {
                             self.imports_select = true;
+                            self.imports_try_join = true;
                         }
                         [a, b] if a == "tokio" && b == "time" => {
                             self.imports_timeout = true;
                         }
                         [a, b] if a == "tokio" && b == "sync" => {
                             self.imports_mpsc = true;
+                            self.imports_barrier = true;
                         }
                         [a, b] if a == "tokio" && b == "io" => {
                             self.imports_io_copy = true;
+                        }
+                        _ => {}
+                    }
+                } else if is_futures_prefix(prefix) {
+                    match prefix.as_slice() {
+                        [a] if a == "futures" || a == "futures_util" => {
+                            self.imports_futures_select = true;
+                            self.imports_try_join = true;
                         }
                         _ => {}
                     }
@@ -90,6 +103,14 @@ impl FileImports {
     }
 
     fn record_leaf(&mut self, prefix: &[String], orig: &str, alias: Option<&str>) {
+        if is_futures_prefix(prefix) {
+            if matches!(orig, "select" | "select_biased") && alias.is_none() {
+                self.imports_futures_select = true;
+            } else if orig == "try_join" && alias.is_none() {
+                self.imports_try_join = true;
+            }
+            return;
+        }
         if prefix.is_empty() && orig == "tokio" {
             self.uses_tokio = true;
             return;
@@ -103,6 +124,9 @@ impl FileImports {
             ([a], "select") if a == "tokio" && alias.is_none() => {
                 self.imports_select = true;
             }
+            ([a], "try_join") if a == "tokio" && alias.is_none() => {
+                self.imports_try_join = true;
+            }
             ([a, b], "timeout" | "timeout_at")
                 if a == "tokio" && b == "time" && alias.is_none() =>
             {
@@ -111,12 +135,16 @@ impl FileImports {
             ([a, b], "mpsc") if a == "tokio" && b == "sync" => {
                 self.imports_mpsc = true;
             }
+            ([a, b], "Barrier") if a == "tokio" && b == "sync" => {
+                self.imports_barrier = true;
+            }
             ([a, b, c], _) if a == "tokio" && b == "sync" && c == "mpsc" => {
                 self.imports_mpsc = true;
             }
-            ([a, b], "copy" | "copy_buf" | "copy_bidirectional")
-                if a == "tokio" && b == "io" && alias.is_none() =>
-            {
+            (
+                [a, b],
+                "copy" | "copy_buf" | "copy_bidirectional" | "copy_bidirectional_with_sizes",
+            ) if a == "tokio" && b == "io" && alias.is_none() => {
                 self.imports_io_copy = true;
             }
             _ => {}
@@ -126,6 +154,12 @@ impl FileImports {
 
 fn is_tokio_prefix(prefix: &[String]) -> bool {
     prefix.first().is_some_and(|s| s == "tokio")
+}
+
+fn is_futures_prefix(prefix: &[String]) -> bool {
+    prefix
+        .first()
+        .is_some_and(|s| s == "futures" || s == "futures_util")
 }
 
 #[derive(Debug, Clone)]

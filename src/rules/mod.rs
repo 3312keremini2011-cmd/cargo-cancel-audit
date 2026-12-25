@@ -108,6 +108,7 @@ mod tests {
             ("accept", 0),
             ("tick", 0),
             ("closed", 0),
+            ("flush", 0),
         ];
 
         for (name, arity) in safe_methods {
@@ -152,11 +153,21 @@ mod tests {
         );
         assert!(registry.match_method("write", 1).is_none());
 
-        // reqwest::RequestBuilder::send() [arity 0] vs mpsc::Sender::send(msg) [arity 1]
+        // reqwest::RequestBuilder::send() [arity 0] vs mpsc::Sender::send(msg) [arity 1] / send_timeout [arity 2]
         assert!(registry.match_method("send", 0).is_none());
         assert_eq!(
             registry.match_method("send", 1).map(|r| r.id.as_str()),
             Some("CA009")
+        );
+        assert_eq!(
+            registry
+                .match_method("send_timeout", 2)
+                .map(|r| r.id.as_str()),
+            Some("CA009")
+        );
+        assert_eq!(
+            registry.match_method("wait", 0).map(|r| r.id.as_str()),
+            Some("CA010")
         );
 
         // Semaphore::acquire() [arity 0] vs acquire_many(n) [arity 1]
@@ -190,5 +201,16 @@ mod tests {
             );
             assert!(registry.match_free_fn(path, 1).is_none());
         }
+        let with_sizes = vec![
+            "tokio".to_string(),
+            "io".to_string(),
+            "copy_bidirectional_with_sizes".to_string(),
+        ];
+        assert_eq!(
+            registry
+                .match_free_fn(&with_sizes, 4)
+                .map(|r| r.id.as_str()),
+            Some("CA008")
+        );
     }
 }

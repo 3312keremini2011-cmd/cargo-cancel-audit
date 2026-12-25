@@ -99,6 +99,9 @@ impl fmt::Display for RuleCategory {
 pub enum AuditContext {
     SelectBranch,
     LoopSelectBranch,
+    FuturesSelectBranch,
+    LoopFuturesSelectBranch,
+    TryJoinBranch,
     TimeoutFuture,
 }
 
@@ -107,6 +110,9 @@ impl fmt::Display for AuditContext {
         match self {
             AuditContext::SelectBranch => write!(f, "select!"),
             AuditContext::LoopSelectBranch => write!(f, "loop {{ select! }}"),
+            AuditContext::FuturesSelectBranch => write!(f, "futures::select!"),
+            AuditContext::LoopFuturesSelectBranch => write!(f, "loop {{ futures::select! }}"),
+            AuditContext::TryJoinBranch => write!(f, "try_join!"),
             AuditContext::TimeoutFuture => write!(f, "timeout"),
         }
     }

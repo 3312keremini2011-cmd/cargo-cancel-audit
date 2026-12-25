@@ -114,7 +114,7 @@ mod tests {
         let ids: HashSet<&str> = report.findings.iter().map(|f| f.rule_id.as_str()).collect();
         for expected in [
             "CA001", "CA002", "CA003", "CA004", "CA005", "CA006", "CA007", "CA008", "CA009",
-            "CA101", "CA201", "CA202", "CA203", "CA204",
+            "CA010", "CA101", "CA201", "CA202", "CA203", "CA204",
         ] {
             assert!(
                 ids.contains(expected),
@@ -135,6 +135,20 @@ mod tests {
                 .iter()
                 .any(|f| f.context == AuditContext::TimeoutFuture),
             "expected at least one TimeoutFuture finding"
+        );
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.context == AuditContext::TryJoinBranch),
+            "expected at least one TryJoinBranch finding"
+        );
+        assert!(
+            report
+                .findings
+                .iter()
+                .any(|f| f.context == AuditContext::FuturesSelectBranch),
+            "expected at least one FuturesSelectBranch finding"
         );
     }
 

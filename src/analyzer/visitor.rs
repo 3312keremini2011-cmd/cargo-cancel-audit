@@ -14,7 +14,10 @@ use crate::analyzer::suppression::SuppressionMap;
 use crate::model::{
     AuditContext, Confidence, Finding, RuleCategory, RuleEntry, Severity, SourceSpan,
 };
-use crate::parser::{is_select_macro_path, parse_select_macro};
+use crate::parser::{
+    is_futures_select_macro_path, is_select_macro_path, is_try_join_macro_path,
+    parse_futures_select_macro, parse_select_macro, parse_try_join_macro,
+};
 use crate::rules::RuleRegistry;
 
 const FUTURE_COMBINATORS: &[&str] = &[
@@ -108,7 +111,17 @@ impl<'a> CancelAuditVisitor<'a> {
     }
 
     fn compute_confidence(&self, rule: &RuleEntry, explicit_tokio_path: bool) -> Confidence {
-        if rule.id == "CA009" {
+        if rule.id == "CA010" {
+            // Only flag `wait()` when `tokio::sync::Barrier` is imported so
+            // cancel-safe `tokio::process::Child::wait()` never false-positives.
+            if self.imports.imports_barrier && self.options.has_tokio_dep {
+                Confidence::High
+            } else if self.imports.imports_barrier {
+                Confidence::Medium
+            } else {
+                Confidence::Low
+            }
+        } else if rule.id == "CA009" {
             if self.options.has_tokio_dep
                 && (self.imports.imports_mpsc || self.imports.uses_tokio)
                 && self.in_async_fn
@@ -181,10 +194,6 @@ impl<'a> CancelAuditVisitor<'a> {
             return true;
         }
 
-        if !is_select_macro_path(&mac.path, self.imports.imports_select) {
-            return false;
-        }
-
         let macro_line = mac.path.span().start().line;
         let explicit_tokio = mac
             .path
@@ -192,9 +201,50 @@ impl<'a> CancelAuditVisitor<'a> {
             .first()
             .is_some_and(|s| s.ident == "tokio");
 
+        if is_try_join_macro_path(&mac.path, self.imports.imports_try_join) {
+            let parsed = match parse_try_join_macro(mac.tokens.clone()) {
+                Ok(p) => p,
+                Err(err) => {
+                    self.parse_warnings.push(format!(
+                        "{}:{}: failed to parse try_join! macro: {err}",
+                        self.file.display(),
+                        macro_line
+                    ));
+                    return true;
+                }
+            };
+            for fut in &parsed.futures {
+                let branch_line = fut.span().start().line;
+                let mut visited = HashSet::new();
+                self.inspect_raced_expr(
+                    fut,
+                    AuditContext::TryJoinBranch,
+                    explicit_tokio,
+                    &[macro_line, branch_line],
+                    &mut visited,
+                );
+            }
+            return true;
+        }
+
+        let is_bare_select = mac.path.is_ident("select");
+        if is_futures_select_macro_path(&mac.path, self.imports.imports_futures_select)
+            && (!is_bare_select || !self.imports.imports_select)
+        {
+            return self.handle_futures_select_macro(mac, macro_line, explicit_tokio);
+        }
+
+        if !is_select_macro_path(&mac.path, self.imports.imports_select) {
+            return false;
+        }
+
         let parsed = match parse_select_macro(mac.tokens.clone()) {
             Ok(p) => p,
             Err(err) => {
+                // If bare `select!` uses futures syntax (`complete =>` / `default =>`), try that parser.
+                if is_bare_select && parse_futures_select_macro(mac.tokens.clone()).is_ok() {
+                    return self.handle_futures_select_macro(mac, macro_line, false);
+                }
                 self.parse_warnings.push(format!(
                     "{}:{}: failed to parse select! macro: {err}",
                     self.file.display(),
@@ -230,6 +280,51 @@ impl<'a> CancelAuditVisitor<'a> {
             visit::visit_expr(self, else_expr);
         }
 
+        true
+    }
+
+    fn handle_futures_select_macro(
+        &mut self,
+        mac: &Macro,
+        macro_line: usize,
+        explicit_tokio: bool,
+    ) -> bool {
+        let parsed = match parse_futures_select_macro(mac.tokens.clone()) {
+            Ok(p) => p,
+            Err(err) => {
+                self.parse_warnings.push(format!(
+                    "{}:{}: failed to parse futures::select! macro: {err}",
+                    self.file.display(),
+                    macro_line
+                ));
+                return true;
+            }
+        };
+
+        let context = if self.loop_depth > 0 {
+            AuditContext::LoopFuturesSelectBranch
+        } else {
+            AuditContext::FuturesSelectBranch
+        };
+
+        for branch in &parsed.branches {
+            let branch_line = branch.future_expr.span().start().line;
+            let mut visited = HashSet::new();
+            self.inspect_raced_expr(
+                &branch.future_expr,
+                context,
+                explicit_tokio,
+                &[macro_line, branch_line],
+                &mut visited,
+            );
+            visit::visit_expr(self, &branch.handler);
+        }
+        if let Some(complete) = &parsed.complete_branch {
+            visit::visit_expr(self, complete);
+        }
+        if let Some(default_expr) = &parsed.default_branch {
+            visit::visit_expr(self, default_expr);
+        }
         true
     }
 
@@ -753,8 +848,13 @@ impl<'ast> Visit<'ast> for CancelAuditVisitor<'_> {
 fn effective_severity(rule: &RuleEntry, context: AuditContext) -> Severity {
     if rule.category == RuleCategory::Fairness {
         match context {
-            AuditContext::LoopSelectBranch => Severity::Warning,
-            AuditContext::SelectBranch | AuditContext::TimeoutFuture => Severity::Info,
+            AuditContext::LoopSelectBranch | AuditContext::LoopFuturesSelectBranch => {
+                Severity::Warning
+            }
+            AuditContext::SelectBranch
+            | AuditContext::FuturesSelectBranch
+            | AuditContext::TryJoinBranch
+            | AuditContext::TimeoutFuture => Severity::Info,
         }
     } else {
         rule.default_severity

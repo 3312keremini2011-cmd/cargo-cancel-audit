@@ -1,6 +1,6 @@
 use std::time::Duration;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
-use tokio::sync::{mpsc, Mutex, Notify, RwLock, Semaphore};
+use tokio::sync::{mpsc, Barrier, Mutex, Notify, RwLock, Semaphore};
 
 pub async fn trigger_all_rules<R, W, B>(
     reader: &mut R,
@@ -11,6 +11,7 @@ pub async fn trigger_all_rules<R, W, B>(
     rwlock: &RwLock<i32>,
     notify: &Notify,
     semaphore: &Semaphore,
+    barrier: &Barrier,
     mut rx: mpsc::Receiver<i32>,
 ) where
     R: AsyncReadExt + Unpin,
@@ -53,4 +54,15 @@ pub async fn trigger_all_rules<R, W, B>(
     }
 
     let _ = tokio::time::timeout(Duration::from_secs(5), reader.read_exact(&mut buf)).await;
+    let _ = tokio::try_join!(reader.read_exact(&mut buf), barrier.wait());
+    let _ = tx.send_timeout("hi".to_string(), Duration::from_secs(1));
+    futures::select! {
+        _ = reader.read_exact(&mut buf).fuse() => {}
+        _ = tx.send_timeout("x".to_string(), Duration::from_secs(1)).fuse() => {}
+        complete => {}
+    }
+    futures::select_biased! {
+        _ = tokio::io::copy_bidirectional_with_sizes(reader, writer, 1024, 1024).fuse() => {}
+        default => {}
+    }
 }

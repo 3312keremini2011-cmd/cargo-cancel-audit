@@ -42,8 +42,8 @@ fn test_true_positives_exit_code_1_and_expected_rules() {
         .collect();
 
     for expected in [
-        "CA001", "CA002", "CA003", "CA004", "CA005", "CA006", "CA007", "CA008", "CA009", "CA101",
-        "CA201", "CA202", "CA203", "CA204",
+        "CA001", "CA002", "CA003", "CA004", "CA005", "CA006", "CA007", "CA008", "CA009", "CA010",
+        "CA101", "CA201", "CA202", "CA203", "CA204",
     ] {
         assert!(ids.contains(expected), "missing rule {expected} in {ids:?}");
     }

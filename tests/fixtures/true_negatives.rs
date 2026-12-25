@@ -49,6 +49,8 @@ pub async fn safe_patterns<R, W, B>(
         _ = unbounded_tx.closed() => {}
         _ = listener.accept() => {}
         _ = interval.tick() => {}
+        _ = writer.flush() => {}
+        _ = child.wait() => {}
         _ = client.get("https://example.com").send() => {}
     }
 
