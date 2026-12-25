@@ -5,7 +5,7 @@ pub mod visitor;
 use std::collections::HashSet;
 use std::path::Path;
 
-use crate::model::{Confidence, Finding};
+use crate::model::{Confidence, Finding, Severity};
 use crate::rules::RuleRegistry;
 
 #[derive(Debug, Clone)]
@@ -13,6 +13,7 @@ pub struct AnalyzeOptions {
     pub has_tokio_dep: bool,
     pub include_tests: bool,
     pub min_confidence: Confidence,
+    pub min_severity: Severity,
     pub disabled_rules: HashSet<String>,
 }
 
@@ -22,6 +23,7 @@ impl Default for AnalyzeOptions {
             has_tokio_dep: false,
             include_tests: false,
             min_confidence: Confidence::Medium,
+            min_severity: Severity::Warning,
             disabled_rules: HashSet::new(),
         }
     }
@@ -94,6 +96,7 @@ mod tests {
             has_tokio_dep,
             include_tests: false,
             min_confidence: Confidence::Medium,
+            min_severity: Severity::Warning,
             disabled_rules: HashSet::new(),
         };
         analyze_source(&path, &source, &registry, &options)
@@ -199,5 +202,48 @@ mod tests {
         );
         assert!(report.findings.is_empty());
         assert_eq!(report.parse_warnings.len(), 1);
+    }
+
+    #[test]
+    fn test_oneshot_fairness_is_info_and_filtered_by_default() {
+        let source = r#"
+            use tokio::sync::{Mutex, Notify};
+
+            pub async fn one_shot(notify: &Notify, mutex: &Mutex<i32>) {
+                tokio::select! {
+                    _ = notify.notified() => {}
+                    _ = mutex.lock() => {}
+                }
+            }
+        "#;
+        let registry = RuleRegistry::default_builtin();
+
+        // Default min_severity = Warning hides one-shot fairness info findings.
+        let default_opts = AnalyzeOptions {
+            has_tokio_dep: true,
+            ..AnalyzeOptions::default()
+        };
+        let default_report =
+            analyze_source(Path::new("oneshot.rs"), source, &registry, &default_opts);
+        assert!(
+            default_report.findings.is_empty(),
+            "expected one-shot fairness to be hidden at default min_severity, got: {:#?}",
+            default_report.findings
+        );
+
+        // min_severity = Info surfaces them with Severity::Info.
+        let info_opts = AnalyzeOptions {
+            has_tokio_dep: true,
+            min_severity: Severity::Info,
+            ..AnalyzeOptions::default()
+        };
+        let info_report = analyze_source(Path::new("oneshot.rs"), source, &registry, &info_opts);
+        assert_eq!(info_report.findings.len(), 2);
+        assert!(
+            info_report
+                .findings
+                .iter()
+                .all(|f| f.severity == Severity::Info)
+        );
     }
 }

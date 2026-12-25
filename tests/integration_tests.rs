@@ -18,11 +18,20 @@ fn fixture(rel: &str) -> PathBuf {
 #[test]
 fn test_true_positives_exit_code_1_and_expected_rules() {
     let output = bin()
-        .args([fixture("true_positives.rs").to_str().unwrap(), "--format", "json"])
+        .args([
+            fixture("true_positives.rs").to_str().unwrap(),
+            "--format",
+            "json",
+        ])
         .output()
         .expect("run binary");
 
-    assert_eq!(output.status.code(), Some(1), "stderr: {}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     let doc: Value = serde_json::from_slice(&output.stdout).expect("valid json");
     let ids: HashSet<&str> = doc["findings"]
@@ -43,7 +52,11 @@ fn test_true_positives_exit_code_1_and_expected_rules() {
 #[test]
 fn test_true_negatives_exit_code_0_and_zero_findings() {
     let output = bin()
-        .args([fixture("true_negatives.rs").to_str().unwrap(), "--format", "json"])
+        .args([
+            fixture("true_negatives.rs").to_str().unwrap(),
+            "--format",
+            "json",
+        ])
         .output()
         .expect("run binary");
 
@@ -57,7 +70,11 @@ fn test_true_negatives_exit_code_0_and_zero_findings() {
 #[test]
 fn test_suppressions_filter_targeted_rules() {
     let output = bin()
-        .args([fixture("suppressions.rs").to_str().unwrap(), "--format", "json"])
+        .args([
+            fixture("suppressions.rs").to_str().unwrap(),
+            "--format",
+            "json",
+        ])
         .output()
         .expect("run binary");
 
@@ -71,7 +88,11 @@ fn test_suppressions_filter_targeted_rules() {
 #[test]
 fn test_json_output_is_valid_schema_v1() {
     let output = bin()
-        .args([fixture("true_positives.rs").to_str().unwrap(), "--format", "json"])
+        .args([
+            fixture("true_positives.rs").to_str().unwrap(),
+            "--format",
+            "json",
+        ])
         .output()
         .expect("run binary");
 
@@ -94,14 +115,21 @@ fn test_json_output_is_valid_schema_v1() {
         "suggested_fix",
         "doc_url",
     ] {
-        assert!(first.get(key).is_some(), "missing key `{key}` in finding: {first}");
+        assert!(
+            first.get(key).is_some(),
+            "missing key `{key}` in finding: {first}"
+        );
     }
 }
 
 #[test]
 fn test_sarif_output_is_valid_v2_1_0() {
     let output = bin()
-        .args([fixture("true_positives.rs").to_str().unwrap(), "--format", "sarif"])
+        .args([
+            fixture("true_positives.rs").to_str().unwrap(),
+            "--format",
+            "sarif",
+        ])
         .output()
         .expect("run binary");
 
@@ -115,23 +143,41 @@ fn test_sarif_output_is_valid_v2_1_0() {
 
     let run = &doc["runs"][0];
     assert_eq!(run["tool"]["driver"]["name"], "cargo-cancel-audit");
-    assert!(!run["tool"]["driver"]["rules"].as_array().unwrap().is_empty());
+    assert!(
+        !run["tool"]["driver"]["rules"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
     let results = run["results"].as_array().unwrap();
     assert!(!results.is_empty());
-    assert!(results[0]["locations"][0]["physicalLocation"]["region"]["startLine"].as_u64().unwrap() >= 1);
+    assert!(
+        results[0]["locations"][0]["physicalLocation"]["region"]["startLine"]
+            .as_u64()
+            .unwrap()
+            >= 1
+    );
 }
 
 #[test]
 fn test_sample_workspace_isolates_non_tokio_crate() {
     let output = bin()
-        .args([fixture("sample_workspace").to_str().unwrap(), "--format", "json"])
+        .args([
+            fixture("sample_workspace").to_str().unwrap(),
+            "--format",
+            "json",
+        ])
         .output()
         .expect("run binary");
 
     assert_eq!(output.status.code(), Some(1));
     let doc: Value = serde_json::from_slice(&output.stdout).expect("valid json");
     let findings = doc["findings"].as_array().unwrap();
-    assert_eq!(findings.len(), 1, "expected only with_tokio finding: {findings:#?}");
+    assert_eq!(
+        findings.len(),
+        1,
+        "expected only with_tokio finding: {findings:#?}"
+    );
     assert!(
         findings[0]["span"]["file"]
             .as_str()

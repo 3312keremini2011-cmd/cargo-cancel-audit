@@ -36,6 +36,14 @@ pub struct CliArgs {
     #[arg(long, value_enum)]
     pub min_confidence: Option<Confidence>,
 
+    /// Minimum severity level to report (default: warning).
+    #[arg(long, value_enum)]
+    pub min_severity: Option<Severity>,
+
+    /// Enable pedantic mode (defaults to --min-severity info --min-confidence low).
+    #[arg(long)]
+    pub pedantic: bool,
+
     /// Path to a cancel-audit.toml configuration file.
     #[arg(long)]
     pub config: Option<PathBuf>,

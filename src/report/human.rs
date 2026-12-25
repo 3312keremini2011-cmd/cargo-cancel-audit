@@ -7,7 +7,11 @@ use ariadne::{Color, Label, Report, ReportKind, Source};
 use crate::model::{Finding, Severity};
 use crate::report::AuditSummary;
 
-pub fn render(findings: &[Finding], summary: &AuditSummary, writer: &mut dyn Write) -> io::Result<()> {
+pub fn render(
+    findings: &[Finding],
+    summary: &AuditSummary,
+    writer: &mut dyn Write,
+) -> io::Result<()> {
     let mut cache: HashMap<PathBuf, String> = HashMap::new();
 
     for finding in findings {
@@ -28,8 +32,8 @@ pub fn render(findings: &[Finding], summary: &AuditSummary, writer: &mut dyn Wri
         };
 
         let char_len = source_text.chars().count();
-        let start = line_col_to_char_offset(source_text, finding.span.line, finding.span.col)
-            .min(char_len);
+        let start =
+            line_col_to_char_offset(source_text, finding.span.line, finding.span.col).min(char_len);
         let mut end =
             line_col_to_char_offset(source_text, finding.span.end_line, finding.span.end_col)
                 .min(char_len);

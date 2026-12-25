@@ -124,7 +124,9 @@ mod tests {
         let registry = RuleRegistry::default_builtin();
 
         assert_eq!(
-            registry.match_method("read_exact", 1).map(|r| r.id.as_str()),
+            registry
+                .match_method("read_exact", 1)
+                .map(|r| r.id.as_str()),
             Some("CA001")
         );
         assert!(registry.match_method("read_exact", 0).is_none());

@@ -11,7 +11,9 @@ use syn::{
 use crate::analyzer::AnalyzeOptions;
 use crate::analyzer::scope::{FileImports, FnScope};
 use crate::analyzer::suppression::SuppressionMap;
-use crate::model::{AuditContext, Confidence, Finding, RuleEntry, SourceSpan};
+use crate::model::{
+    AuditContext, Confidence, Finding, RuleCategory, RuleEntry, Severity, SourceSpan,
+};
 use crate::parser::{is_select_macro_path, parse_select_macro};
 use crate::rules::RuleRegistry;
 
@@ -143,10 +145,13 @@ impl<'a> CancelAuditVisitor<'a> {
             return;
         }
 
+        let severity = effective_severity(rule, context);
+        if severity < self.options.min_severity {
+            return;
+        }
+
         let source_span = SourceSpan::from_proc_macro_span(self.file.clone(), span);
-        if self
-            .suppressions
-            .is_suppressed(source_span.line, &rule.id)
+        if self.suppressions.is_suppressed(source_span.line, &rule.id)
             || extra_suppression_lines
                 .iter()
                 .any(|&ln| self.suppressions.is_suppressed(ln, &rule.id))
@@ -159,7 +164,7 @@ impl<'a> CancelAuditVisitor<'a> {
             rule_id: rule.id.clone(),
             symbol: rule.symbol.clone(),
             category: rule.category,
-            severity: rule.default_severity,
+            severity,
             confidence,
             context,
             span: source_span,
@@ -295,7 +300,8 @@ impl<'a> CancelAuditVisitor<'a> {
                     ) || matches!(segs.as_slice(), [a, _] if a == "io");
                     let bare_imported = segs.len() == 1 && self.imports.imports_io_copy;
                     if (qualified_io || bare_imported)
-                        && let Some(rule) = self.registry.match_free_fn(&segs, call.args.len()).cloned()
+                        && let Some(rule) =
+                            self.registry.match_free_fn(&segs, call.args.len()).cloned()
                     {
                         let explicit_tokio = segs.first().is_some_and(|s| s == "tokio");
                         self.record_finding(
@@ -609,9 +615,7 @@ impl<'ast> Visit<'ast> for CancelAuditVisitor<'_> {
     }
 
     fn visit_item_fn(&mut self, node: &'ast ItemFn) {
-        if !self.options.include_tests
-            && (is_cfg_test(&node.attrs) || is_test_fn(&node.attrs))
-        {
+        if !self.options.include_tests && (is_cfg_test(&node.attrs) || is_test_fn(&node.attrs)) {
             return;
         }
         let prev_async = self.in_async_fn;
@@ -628,9 +632,7 @@ impl<'ast> Visit<'ast> for CancelAuditVisitor<'_> {
     }
 
     fn visit_impl_item_fn(&mut self, node: &'ast ImplItemFn) {
-        if !self.options.include_tests
-            && (is_cfg_test(&node.attrs) || is_test_fn(&node.attrs))
-        {
+        if !self.options.include_tests && (is_cfg_test(&node.attrs) || is_test_fn(&node.attrs)) {
             return;
         }
         let prev_async = self.in_async_fn;
@@ -647,9 +649,7 @@ impl<'ast> Visit<'ast> for CancelAuditVisitor<'_> {
     }
 
     fn visit_trait_item_fn(&mut self, node: &'ast TraitItemFn) {
-        if !self.options.include_tests
-            && (is_cfg_test(&node.attrs) || is_test_fn(&node.attrs))
-        {
+        if !self.options.include_tests && (is_cfg_test(&node.attrs) || is_test_fn(&node.attrs)) {
             return;
         }
         let prev_async = self.in_async_fn;
@@ -747,6 +747,17 @@ impl<'ast> Visit<'ast> for CancelAuditVisitor<'_> {
             return;
         }
         visit::visit_expr_call(self, node);
+    }
+}
+
+fn effective_severity(rule: &RuleEntry, context: AuditContext) -> Severity {
+    if rule.category == RuleCategory::Fairness {
+        match context {
+            AuditContext::LoopSelectBranch => Severity::Warning,
+            AuditContext::SelectBranch | AuditContext::TimeoutFuture => Severity::Info,
+        }
+    } else {
+        rule.default_severity
     }
 }
 

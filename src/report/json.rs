@@ -19,7 +19,11 @@ struct JsonReport<'a> {
     findings: &'a [Finding],
 }
 
-pub fn render(findings: &[Finding], summary: &AuditSummary, writer: &mut dyn Write) -> io::Result<()> {
+pub fn render(
+    findings: &[Finding],
+    summary: &AuditSummary,
+    writer: &mut dyn Write,
+) -> io::Result<()> {
     let payload = JsonReport {
         schema_version: 1,
         tool: ToolInfo {

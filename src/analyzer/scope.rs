@@ -103,7 +103,9 @@ impl FileImports {
             ([a], "select") if a == "tokio" && alias.is_none() => {
                 self.imports_select = true;
             }
-            ([a, b], "timeout" | "timeout_at") if a == "tokio" && b == "time" && alias.is_none() => {
+            ([a, b], "timeout" | "timeout_at")
+                if a == "tokio" && b == "time" && alias.is_none() =>
+            {
                 self.imports_timeout = true;
             }
             ([a, b], "mpsc") if a == "tokio" && b == "sync" => {
@@ -252,7 +254,12 @@ fn is_box_pin_call(expr: &Expr) -> bool {
     let Expr::Path(ep) = &*call.func else {
         return false;
     };
-    let segs: Vec<_> = ep.path.segments.iter().map(|s| s.ident.to_string()).collect();
+    let segs: Vec<_> = ep
+        .path
+        .segments
+        .iter()
+        .map(|s| s.ident.to_string())
+        .collect();
     matches!(
         segs.as_slice(),
         [a, b] if (a == "Box" || a == "Pin") && (b == "pin" || b == "new")

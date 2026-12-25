@@ -41,17 +41,32 @@ fn run() -> Result<ExitCode, String> {
     }
 
     let fail_on = args.fail_on.or(config.fail_on).unwrap_or(Severity::Error);
+    let default_min_confidence = if args.pedantic {
+        Confidence::Low
+    } else {
+        Confidence::Medium
+    };
+    let default_min_severity = if args.pedantic {
+        Severity::Info
+    } else {
+        Severity::Warning
+    };
     let min_confidence = args
         .min_confidence
         .or(config.min_confidence)
-        .unwrap_or(Confidence::Medium);
+        .unwrap_or(default_min_confidence);
+    let min_severity = args
+        .min_severity
+        .or(config.min_severity)
+        .unwrap_or(default_min_severity);
     let disabled_rules: HashSet<String> = config
         .disabled_rules
         .into_iter()
         .map(|s| s.to_ascii_uppercase())
         .collect();
 
-    let targets = discover_targets(&args.path, &config.ignore_paths).map_err(|e| e.to_string())?;
+    let targets = discover_targets(&args.path, &config.ignore_paths, args.include_tests)
+        .map_err(|e| e.to_string())?;
 
     let mut all_findings = Vec::new();
     let mut parse_warnings = Vec::new();
@@ -68,6 +83,7 @@ fn run() -> Result<ExitCode, String> {
             has_tokio_dep: target.has_tokio_dep,
             include_tests: args.include_tests,
             min_confidence,
+            min_severity,
             disabled_rules: disabled_rules.clone(),
         };
         let report = analyze_source(&target.path, &source, &registry, &options);

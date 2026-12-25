@@ -34,7 +34,9 @@ impl FromStr for Severity {
             "info" => Ok(Severity::Info),
             "warning" | "warn" => Ok(Severity::Warning),
             "error" => Ok(Severity::Error),
-            other => Err(format!("invalid severity '{other}' (expected info, warning, or error)")),
+            other => Err(format!(
+                "invalid severity '{other}' (expected info, warning, or error)"
+            )),
         }
     }
 }
@@ -67,7 +69,9 @@ impl FromStr for Confidence {
             "low" => Ok(Confidence::Low),
             "medium" => Ok(Confidence::Medium),
             "high" => Ok(Confidence::High),
-            other => Err(format!("invalid confidence '{other}' (expected low, medium, or high)")),
+            other => Err(format!(
+                "invalid confidence '{other}' (expected low, medium, or high)"
+            )),
         }
     }
 }

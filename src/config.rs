@@ -10,6 +10,7 @@ pub const DEFAULT_CONFIG_FILE: &str = "cancel-audit.toml";
 pub struct Config {
     pub fail_on: Option<Severity>,
     pub min_confidence: Option<Confidence>,
+    pub min_severity: Option<Severity>,
     #[serde(default)]
     pub ignore_paths: Vec<String>,
     #[serde(default)]
