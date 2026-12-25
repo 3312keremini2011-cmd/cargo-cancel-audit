@@ -203,3 +203,313 @@ fn test_cargo_subcommand_invocation_form() {
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("Scanned 1 files: 0 error(s), 0 warning(s), 0 info(s)"));
 }
+
+#[test]
+fn test_nonexistent_path_returns_exit_2() {
+    let output = bin()
+        .args(["/tmp/definitely-does-not-exist-cancel-audit-xyz"])
+        .output()
+        .expect("run binary");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn test_invalid_config_returns_exit_2() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cancel-audit.toml");
+    std::fs::write(&cfg, "fail_on = [[[invalid").unwrap();
+    let output = bin()
+        .args([
+            dir.path().to_str().unwrap(),
+            "--config",
+            cfg.to_str().unwrap(),
+        ])
+        .output()
+        .expect("run binary");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn test_unknown_explain_rule_returns_exit_2() {
+    let output = bin()
+        .args(["--explain", "CA999"])
+        .output()
+        .expect("run binary");
+    assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn test_fail_on_warning_vs_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("fairness.rs");
+    std::fs::write(
+        &file,
+        r#"
+use tokio::sync::Notify;
+pub async fn run(n: &Notify) {
+    loop {
+        tokio::select! {
+            _ = n.notified() => {}
+        }
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let default_out = bin()
+        .args([file.to_str().unwrap(), "--format", "json"])
+        .output()
+        .expect("run binary");
+    assert_eq!(default_out.status.code(), Some(0));
+
+    let warn_out = bin()
+        .args([file.to_str().unwrap(), "--fail-on", "warning"])
+        .output()
+        .expect("run binary");
+    assert_eq!(warn_out.status.code(), Some(1));
+}
+
+#[test]
+fn test_min_severity_info_and_pedantic() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("oneshot.rs");
+    std::fs::write(
+        &file,
+        r#"
+use tokio::sync::Notify;
+pub async fn once(n: &Notify) {
+    tokio::select! {
+        _ = n.notified() => {}
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let def = bin()
+        .args([file.to_str().unwrap(), "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(def.status.code(), Some(0));
+    let def_doc: Value = serde_json::from_slice(&def.stdout).unwrap();
+    assert_eq!(def_doc["findings"].as_array().unwrap().len(), 0);
+
+    let info = bin()
+        .args([
+            file.to_str().unwrap(),
+            "--min-severity",
+            "info",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(info.status.code(), Some(0));
+    let info_doc: Value = serde_json::from_slice(&info.stdout).unwrap();
+    assert_eq!(info_doc["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(info_doc["findings"][0]["severity"], "info");
+
+    let pedantic = bin()
+        .args([file.to_str().unwrap(), "--pedantic", "--format", "json"])
+        .output()
+        .unwrap();
+    let ped_doc: Value = serde_json::from_slice(&pedantic.stdout).unwrap();
+    assert_eq!(ped_doc["findings"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn test_include_tests_vs_default_skipping() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname = \"demo\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\ntokio = \"1\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    std::fs::create_dir_all(dir.path().join("tests")).unwrap();
+    std::fs::write(
+        dir.path().join("src/lib.rs"),
+        "#[cfg(test)]\nmod extra_test;\npub fn clean() {}\n",
+    )
+    .unwrap();
+    let unsafe_code = r#"
+use tokio::io::AsyncReadExt;
+pub async fn bad<R: AsyncReadExt + Unpin>(r: &mut R) {
+    let mut b = [0u8; 8];
+    tokio::select! {
+        _ = r.read_exact(&mut b) => {}
+    }
+}
+"#;
+    std::fs::write(dir.path().join("src/extra_test.rs"), unsafe_code).unwrap();
+    std::fs::write(dir.path().join("tests/it.rs"), unsafe_code).unwrap();
+
+    let def = bin()
+        .args([dir.path().to_str().unwrap(), "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(def.status.code(), Some(0));
+    let def_doc: Value = serde_json::from_slice(&def.stdout).unwrap();
+    assert_eq!(def_doc["summary"]["files_scanned"], 1);
+    assert_eq!(def_doc["findings"].as_array().unwrap().len(), 0);
+
+    let inc = bin()
+        .args([
+            dir.path().to_str().unwrap(),
+            "--include-tests",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(inc.status.code(), Some(1));
+    let inc_doc: Value = serde_json::from_slice(&inc.stdout).unwrap();
+    assert_eq!(inc_doc["summary"]["files_scanned"], 3);
+    assert_eq!(inc_doc["findings"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn test_max_depth_zero_disables_call_graph() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("indirect.rs");
+    std::fs::write(
+        &file,
+        r#"
+use tokio::io::AsyncReadExt;
+async fn helper_read<R: AsyncReadExt + Unpin>(r: &mut R, b: &mut [u8]) {
+    r.read_exact(b).await.ok();
+}
+pub async fn outer<R: AsyncReadExt + Unpin>(r: &mut R) {
+    let mut b = [0u8; 8];
+    tokio::select! {
+        _ = helper_read(r, &mut b) => {}
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let with_cg = bin()
+        .args([file.to_str().unwrap(), "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(with_cg.status.code(), Some(1));
+    let doc: Value = serde_json::from_slice(&with_cg.stdout).unwrap();
+    assert_eq!(doc["findings"].as_array().unwrap().len(), 1);
+    assert!(
+        !doc["findings"][0]["call_chain"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    let no_cg = bin()
+        .args([
+            file.to_str().unwrap(),
+            "--max-depth",
+            "0",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(no_cg.status.code(), Some(0));
+    let no_doc: Value = serde_json::from_slice(&no_cg.stdout).unwrap();
+    assert_eq!(no_doc["findings"].as_array().unwrap().len(), 0);
+}
+
+#[test]
+fn test_custom_extra_rules_via_config() {
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = dir.path().join("cancel-audit.toml");
+    std::fs::write(
+        &cfg,
+        r#"
+[[extra_rules]]
+id = "APP001"
+symbol = "CustomClient::recv_packet"
+match_names = ["recv_packet"]
+call_kind = "method"
+arity = [1]
+category = "data-loss"
+severity = "error"
+message = "Custom recv_packet is not cancel safe."
+suggested_fix = "Pin outside loop."
+"#,
+    )
+    .unwrap();
+    let file = dir.path().join("app.rs");
+    std::fs::write(
+        &file,
+        r#"
+use tokio::select;
+pub async fn handler(client: &mut Client, buf: &mut [u8]) {
+    select! {
+        _ = client.recv_packet(buf) => {}
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let out = bin()
+        .args([
+            file.to_str().unwrap(),
+            "--config",
+            cfg.to_str().unwrap(),
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let doc: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(doc["findings"][0]["rule_id"], "APP001");
+}
+
+#[test]
+fn test_empty_dir_and_unicode_and_partial_syntax_error() {
+    let empty = tempfile::tempdir().unwrap();
+    let empty_out = bin()
+        .args([empty.path().to_str().unwrap(), "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(empty_out.status.code(), Some(0));
+    let empty_doc: Value = serde_json::from_slice(&empty_out.stdout).unwrap();
+    assert_eq!(empty_doc["summary"]["files_scanned"], 0);
+
+    let mixed = tempfile::tempdir().unwrap();
+    std::fs::write(mixed.path().join("broken.rs"), "pub fn oops( {{{").unwrap();
+    std::fs::write(
+        mixed.path().join("unicode_valid.rs"),
+        r#"
+// Türkçe yorum: çğıöşü ÇĞIÖŞÜ — 🚀
+use tokio::io::AsyncReadExt;
+pub async fn oku<R: AsyncReadExt + Unpin>(r: &mut R) {
+    let mut tampon = [0u8; 16]; // veri tamponu: şğüöç
+    tokio::select! {
+        _ = r.read_exact(&mut tampon) => {}
+    }
+}
+"#,
+    )
+    .unwrap();
+
+    let out = bin()
+        .args([mixed.path().to_str().unwrap(), "--format", "human"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stderr.contains("parse error"),
+        "expected parse error warning on stderr: {stderr}"
+    );
+    assert!(
+        stdout.contains("CA001"),
+        "expected CA001 finding in human output: {stdout}"
+    );
+    assert!(stdout.contains("Scanned 2 files: 1 error(s)"));
+}
