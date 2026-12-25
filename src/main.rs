@@ -1,11 +1,12 @@
 use std::collections::HashSet;
-use std::io::{self, Write};
+use std::io;
 use std::process::ExitCode;
 
 use cargo_cancel_audit::analyzer::{AnalyzeOptions, analyze_source};
-use cargo_cancel_audit::cli::{OutputFormat, parse_cli_args};
+use cargo_cancel_audit::cli::parse_cli_args;
 use cargo_cancel_audit::config::Config;
 use cargo_cancel_audit::model::{Confidence, Severity};
+use cargo_cancel_audit::report::{AuditSummary, render_report};
 use cargo_cancel_audit::rules::RuleRegistry;
 use cargo_cancel_audit::workspace::discover_targets;
 
@@ -89,37 +90,10 @@ fn run() -> Result<ExitCode, String> {
         }
     }
 
+    let summary = AuditSummary::from_results(targets.len(), &all_findings, parse_warnings.len());
     let mut stdout = io::stdout().lock();
-    match args.format {
-        OutputFormat::Json => {
-            serde_json::to_writer_pretty(&mut stdout, &all_findings)
-                .map_err(|e| e.to_string())?;
-            writeln!(stdout).map_err(|e| e.to_string())?;
-        }
-        OutputFormat::Human | OutputFormat::Sarif => {
-            for f in &all_findings {
-                writeln!(
-                    stdout,
-                    "{}:{}:{}: {} [{}] ({}) {}",
-                    f.span.file.display(),
-                    f.span.line,
-                    f.span.col,
-                    f.severity,
-                    f.rule_id,
-                    f.context,
-                    f.message
-                )
-                .map_err(|e| e.to_string())?;
-            }
-            writeln!(
-                stdout,
-                "Scanned {} file(s): {} finding(s)",
-                targets.len(),
-                all_findings.len()
-            )
-            .map_err(|e| e.to_string())?;
-        }
-    }
+    render_report(args.format, &all_findings, &summary, &registry, &mut stdout)
+        .map_err(|e| e.to_string())?;
 
     if all_findings.iter().any(|f| f.severity >= fail_on) {
         Ok(ExitCode::from(1))
