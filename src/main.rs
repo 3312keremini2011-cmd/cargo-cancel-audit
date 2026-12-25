@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::io;
 use std::process::ExitCode;
 
-use cargo_cancel_audit::analyzer::{AnalyzeOptions, analyze_source};
+use cargo_cancel_audit::analyzer::{AnalyzeOptions, analyze_workspace_files, parse_file_for_audit};
 use cargo_cancel_audit::cli::parse_cli_args;
 use cargo_cancel_audit::config::Config;
 use cargo_cancel_audit::model::{Confidence, Severity};
@@ -59,6 +59,7 @@ fn run() -> Result<ExitCode, String> {
         .min_severity
         .or(config.min_severity)
         .unwrap_or(default_min_severity);
+    let max_depth = config.max_depth.unwrap_or(args.max_depth);
     let disabled_rules: HashSet<String> = config
         .disabled_rules
         .into_iter()
@@ -68,45 +69,42 @@ fn run() -> Result<ExitCode, String> {
     let targets = discover_targets(&args.path, &config.ignore_paths, args.include_tests)
         .map_err(|e| e.to_string())?;
 
-    let mut all_findings = Vec::new();
-    let mut parse_warnings = Vec::new();
+    let mut parsed_files = Vec::with_capacity(targets.len());
+    let mut read_warnings = Vec::new();
 
     for target in &targets {
         let source = match std::fs::read_to_string(&target.path) {
             Ok(s) => s,
             Err(err) => {
-                parse_warnings.push(format!("{}: read error: {err}", target.path.display()));
+                read_warnings.push(format!("{}: read error: {err}", target.path.display()));
                 continue;
             }
         };
-        let options = AnalyzeOptions {
-            has_tokio_dep: target.has_tokio_dep,
+        parsed_files.push(parse_file_for_audit(
+            target.path.clone(),
+            source,
+            target.has_tokio_dep,
+        ));
+    }
+
+    let (all_findings, mut parse_warnings) =
+        analyze_workspace_files(&parsed_files, &registry, |pf| AnalyzeOptions {
+            has_tokio_dep: pf.has_tokio_dep,
             include_tests: args.include_tests,
             min_confidence,
             min_severity,
+            max_depth,
             disabled_rules: disabled_rules.clone(),
-        };
-        let report = analyze_source(&target.path, &source, &registry, &options);
-        all_findings.extend(report.findings);
-        parse_warnings.extend(report.parse_warnings);
-    }
-
-    all_findings.sort_by(|a, b| {
-        a.span
-            .file
-            .cmp(&b.span.file)
-            .then_with(|| a.span.line.cmp(&b.span.line))
-            .then_with(|| a.span.col.cmp(&b.span.col))
-            .then_with(|| a.rule_id.cmp(&b.rule_id))
-    });
+        });
+    read_warnings.append(&mut parse_warnings);
 
     if !args.quiet {
-        for warn in &parse_warnings {
+        for warn in &read_warnings {
             eprintln!("warning: {warn}");
         }
     }
 
-    let summary = AuditSummary::from_results(targets.len(), &all_findings, parse_warnings.len());
+    let summary = AuditSummary::from_results(targets.len(), &all_findings, read_warnings.len());
     let mut stdout = io::stdout().lock();
     render_report(args.format, &all_findings, &summary, &registry, &mut stdout)
         .map_err(|e| e.to_string())?;

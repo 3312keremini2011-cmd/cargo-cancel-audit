@@ -1,9 +1,10 @@
+pub mod callgraph;
 pub mod scope;
 pub mod suppression;
 pub mod visitor;
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::model::{Confidence, Finding, Severity};
 use crate::rules::RuleRegistry;
@@ -14,6 +15,7 @@ pub struct AnalyzeOptions {
     pub include_tests: bool,
     pub min_confidence: Confidence,
     pub min_severity: Severity,
+    pub max_depth: usize,
     pub disabled_rules: HashSet<String>,
 }
 
@@ -24,6 +26,7 @@ impl Default for AnalyzeOptions {
             include_tests: false,
             min_confidence: Confidence::Medium,
             min_severity: Severity::Warning,
+            max_depth: 2,
             disabled_rules: HashSet::new(),
         }
     }
@@ -35,37 +38,93 @@ pub struct FileReport {
     pub parse_warnings: Vec<String>,
 }
 
-pub fn analyze_source(
-    path: &Path,
-    source: &str,
-    registry: &RuleRegistry,
-    options: &AnalyzeOptions,
-) -> FileReport {
-    let file = match syn::parse_file(source) {
-        Ok(file) => file,
-        Err(err) => {
-            return FileReport {
-                findings: Vec::new(),
-                parse_warnings: vec![format!("{}: parse error: {err}", path.display())],
-            };
+#[derive(Debug)]
+pub struct ParsedFile {
+    pub path: PathBuf,
+    pub has_tokio_dep: bool,
+    pub source: String,
+    pub ast: Option<syn::File>,
+    pub parse_error: Option<String>,
+    pub imports: scope::FileImports,
+    pub suppressions: suppression::SuppressionMap,
+}
+
+pub fn parse_file_for_audit(path: PathBuf, source: String, has_tokio_dep: bool) -> ParsedFile {
+    let suppressions = suppression::SuppressionMap::from_source(&source);
+    match syn::parse_file(&source) {
+        Ok(ast) => {
+            let imports = scope::FileImports::from_file(&ast);
+            ParsedFile {
+                path,
+                has_tokio_dep,
+                source,
+                ast: Some(ast),
+                parse_error: None,
+                imports,
+                suppressions,
+            }
         }
+        Err(err) => ParsedFile {
+            path,
+            has_tokio_dep,
+            source,
+            ast: None,
+            parse_error: Some(err.to_string()),
+            imports: scope::FileImports::default(),
+            suppressions,
+        },
+    }
+}
+
+pub fn analyze_workspace_files(
+    files: &[ParsedFile],
+    registry: &RuleRegistry,
+    options_fn: impl Fn(&ParsedFile) -> AnalyzeOptions,
+) -> (Vec<Finding>, Vec<String>) {
+    let any_callgraph = files.iter().any(|pf| options_fn(pf).max_depth > 0);
+    let any_include_tests = files.iter().any(|pf| options_fn(pf).include_tests);
+    let call_graph = if any_callgraph {
+        Some(callgraph::CallGraph::build(
+            files,
+            registry,
+            any_include_tests,
+        ))
+    } else {
+        None
     };
 
-    let imports = scope::FileImports::from_file(&file);
-    let suppressions = suppression::SuppressionMap::from_source(source);
+    let mut all_findings = Vec::new();
+    let mut all_warnings = Vec::new();
 
-    let mut analyzer = visitor::CancelAuditVisitor::new(
-        path.to_path_buf(),
-        source,
-        registry,
-        options,
-        imports,
-        suppressions,
-    );
-    syn::visit::visit_file(&mut analyzer, &file);
+    for pf in files {
+        let Some(ast) = &pf.ast else {
+            if let Some(err) = &pf.parse_error {
+                all_warnings.push(format!("{}: parse error: {err}", pf.path.display()));
+            }
+            continue;
+        };
+        let options = options_fn(pf);
+        let cg = if options.max_depth > 0 {
+            call_graph.as_ref()
+        } else {
+            None
+        };
 
-    let mut findings = analyzer.findings;
-    findings.sort_by(|a, b| {
+        let mut analyzer = visitor::CancelAuditVisitor::new(
+            pf.path.clone(),
+            &pf.source,
+            registry,
+            &options,
+            pf.imports.clone(),
+            pf.suppressions.clone(),
+            cg,
+        );
+        syn::visit::visit_file(&mut analyzer, ast);
+        all_findings.extend(analyzer.findings);
+        all_warnings.extend(analyzer.parse_warnings);
+    }
+
+    all_findings.sort_by(|a, b| {
         a.span
             .file
             .cmp(&b.span.file)
@@ -74,9 +133,24 @@ pub fn analyze_source(
             .then_with(|| a.rule_id.cmp(&b.rule_id))
     });
 
+    (all_findings, all_warnings)
+}
+
+pub fn analyze_source(
+    path: &Path,
+    source: &str,
+    registry: &RuleRegistry,
+    options: &AnalyzeOptions,
+) -> FileReport {
+    let pf = parse_file_for_audit(
+        path.to_path_buf(),
+        source.to_string(),
+        options.has_tokio_dep,
+    );
+    let (findings, parse_warnings) = analyze_workspace_files(&[pf], registry, |_| options.clone());
     FileReport {
         findings,
-        parse_warnings: analyzer.parse_warnings,
+        parse_warnings,
     }
 }
 
@@ -97,6 +171,7 @@ mod tests {
             include_tests: false,
             min_confidence: Confidence::Medium,
             min_severity: Severity::Warning,
+            max_depth: 2,
             disabled_rules: HashSet::new(),
         };
         analyze_source(&path, &source, &registry, &options)

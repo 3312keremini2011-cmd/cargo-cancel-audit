@@ -44,6 +44,10 @@ pub struct CliArgs {
     #[arg(long)]
     pub pedantic: bool,
 
+    /// Maximum transitive async fn call-graph depth (0 disables call-graph analysis).
+    #[arg(long, default_value_t = 2)]
+    pub max_depth: usize,
+
     /// Path to a cancel-audit.toml configuration file.
     #[arg(long)]
     pub config: Option<PathBuf>,

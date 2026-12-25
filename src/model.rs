@@ -262,6 +262,8 @@ pub struct Finding {
     pub message: String,
     pub suggested_fix: String,
     pub doc_url: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub call_chain: Vec<String>,
 }
 
 #[derive(Debug, Error)]

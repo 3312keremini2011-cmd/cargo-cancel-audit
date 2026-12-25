@@ -9,6 +9,7 @@ use syn::{
 };
 
 use crate::analyzer::AnalyzeOptions;
+use crate::analyzer::callgraph::{CallGraph, FnKey, TransitiveHit};
 use crate::analyzer::scope::{FileImports, FnScope};
 use crate::analyzer::suppression::SuppressionMap;
 use crate::model::{
@@ -42,6 +43,7 @@ pub struct CancelAuditVisitor<'a> {
     options: &'a AnalyzeOptions,
     imports: FileImports,
     suppressions: SuppressionMap,
+    call_graph: Option<&'a CallGraph>,
     scopes: Vec<FnScope>,
     loop_depth: usize,
     in_async_fn: bool,
@@ -57,6 +59,7 @@ impl<'a> CancelAuditVisitor<'a> {
         options: &'a AnalyzeOptions,
         imports: FileImports,
         suppressions: SuppressionMap,
+        call_graph: Option<&'a CallGraph>,
     ) -> Self {
         Self {
             file,
@@ -65,6 +68,7 @@ impl<'a> CancelAuditVisitor<'a> {
             options,
             imports,
             suppressions,
+            call_graph,
             scopes: vec![FnScope::new()],
             loop_depth: 0,
             in_async_fn: false,
@@ -185,6 +189,74 @@ impl<'a> CancelAuditVisitor<'a> {
             message: rule.message.clone(),
             suggested_fix: rule.suggested_fix.clone(),
             doc_url: rule.doc_url.clone(),
+            call_chain: Vec::new(),
+        });
+    }
+
+    fn record_transitive_hit(
+        &mut self,
+        hit: &TransitiveHit,
+        span: proc_macro2::Span,
+        context: AuditContext,
+        extra_suppression_lines: &[usize],
+    ) {
+        if self.options.disabled_rules.contains(&hit.rule.id) {
+            return;
+        }
+
+        let confidence = if hit.rule.id == "CA010" {
+            if hit.imports_barrier && hit.has_tokio_dep {
+                Confidence::High
+            } else if hit.imports_barrier {
+                Confidence::Medium
+            } else {
+                Confidence::Low
+            }
+        } else if (hit.has_tokio_dep && hit.uses_tokio) || hit.explicit_tokio_path {
+            Confidence::High
+        } else if hit.has_tokio_dep || hit.uses_tokio {
+            Confidence::Medium
+        } else {
+            Confidence::Low
+        };
+        if confidence < self.options.min_confidence {
+            return;
+        }
+
+        let severity = effective_severity(&hit.rule, context);
+        if severity < self.options.min_severity {
+            return;
+        }
+
+        let source_span = SourceSpan::from_proc_macro_span(self.file.clone(), span);
+        if self
+            .suppressions
+            .is_suppressed(source_span.line, &hit.rule.id)
+            || extra_suppression_lines
+                .iter()
+                .any(|&ln| self.suppressions.is_suppressed(ln, &hit.rule.id))
+        {
+            return;
+        }
+
+        let snippet = self.snippet_at(source_span.line);
+        self.findings.push(Finding {
+            rule_id: hit.rule.id.clone(),
+            symbol: hit.rule.symbol.clone(),
+            category: hit.rule.category,
+            severity,
+            confidence,
+            context,
+            span: source_span,
+            snippet,
+            message: format!(
+                "Indirect cancel-unsafe call via `{}`: {}",
+                hit.chain.join(" -> "),
+                hit.rule.message
+            ),
+            suggested_fix: hit.rule.suggested_fix.clone(),
+            doc_url: hit.rule.doc_url.clone(),
+            call_chain: hit.chain.clone(),
         });
     }
 
@@ -352,6 +424,24 @@ impl<'a> CancelAuditVisitor<'a> {
                         explicit_tokio_hint,
                         suppression_lines,
                     );
+                } else if let Some(cg) = self.call_graph
+                    && self.options.max_depth > 0
+                    && !FUTURE_COMBINATORS.contains(&name.as_str())
+                {
+                    let key = FnKey {
+                        name: name.clone(),
+                        arity,
+                        is_method: true,
+                    };
+                    let hits = cg.resolve_call(&key, &self.file, self.options.max_depth);
+                    for hit in hits {
+                        self.record_transitive_hit(
+                            &hit,
+                            mc.method.span(),
+                            context,
+                            suppression_lines,
+                        );
+                    }
                 }
                 if FUTURE_COMBINATORS.contains(&name.as_str()) {
                     self.inspect_raced_expr(
@@ -406,6 +496,24 @@ impl<'a> CancelAuditVisitor<'a> {
                             explicit_tokio || explicit_tokio_hint,
                             suppression_lines,
                         );
+                    } else if let Some(cg) = self.call_graph
+                        && self.options.max_depth > 0
+                        && let Some(last) = segs.last()
+                    {
+                        let key = FnKey {
+                            name: last.clone(),
+                            arity: call.args.len(),
+                            is_method: false,
+                        };
+                        let hits = cg.resolve_call(&key, &self.file, self.options.max_depth);
+                        for hit in hits {
+                            self.record_transitive_hit(
+                                &hit,
+                                ep.path.span(),
+                                context,
+                                suppression_lines,
+                            );
+                        }
                     }
                 }
             }

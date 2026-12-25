@@ -137,26 +137,33 @@ pub fn render(
 
     let results: Vec<SarifResult<'_>> = findings
         .iter()
-        .map(|f| SarifResult {
-            rule_id: &f.rule_id,
-            level: severity_to_sarif_level(f.severity),
-            message: SarifMessage::new(format!(
-                "{} (context: {}, confidence: {}). Help: {}",
-                f.message, f.context, f.confidence, f.suggested_fix
-            )),
-            locations: vec![SarifLocation {
-                physical_location: SarifPhysicalLocation {
-                    artifact_location: SarifArtifactLocation {
-                        uri: f.span.file.to_string_lossy().replace('\\', "/"),
+        .map(|f| {
+            let chain_note = if f.call_chain.is_empty() {
+                String::new()
+            } else {
+                format!(" [call chain: {}]", f.call_chain.join(" -> "))
+            };
+            SarifResult {
+                rule_id: &f.rule_id,
+                level: severity_to_sarif_level(f.severity),
+                message: SarifMessage::new(format!(
+                    "{}{} (context: {}, confidence: {}). Help: {}",
+                    f.message, chain_note, f.context, f.confidence, f.suggested_fix
+                )),
+                locations: vec![SarifLocation {
+                    physical_location: SarifPhysicalLocation {
+                        artifact_location: SarifArtifactLocation {
+                            uri: f.span.file.to_string_lossy().replace('\\', "/"),
+                        },
+                        region: SarifRegion {
+                            start_line: f.span.line.max(1),
+                            start_column: f.span.col.max(1),
+                            end_line: f.span.end_line.max(f.span.line.max(1)),
+                            end_column: f.span.end_col.max(1),
+                        },
                     },
-                    region: SarifRegion {
-                        start_line: f.span.line.max(1),
-                        start_column: f.span.col.max(1),
-                        end_line: f.span.end_line.max(f.span.line.max(1)),
-                        end_column: f.span.end_col.max(1),
-                    },
-                },
-            }],
+                }],
+            }
         })
         .collect();
 

@@ -61,6 +61,9 @@ pub fn render(
         if !finding.suggested_fix.is_empty() {
             builder = builder.with_help(&finding.suggested_fix);
         }
+        if !finding.call_chain.is_empty() {
+            builder = builder.with_note(format!("call chain: {}", finding.call_chain.join(" -> ")));
+        }
         if !finding.doc_url.is_empty() {
             builder = builder.with_note(format!("docs: {}", finding.doc_url));
         }
