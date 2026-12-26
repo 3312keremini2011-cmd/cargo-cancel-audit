@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-REPO="3312keremini2011-cmd/cargo-cancel-audit"
+REPO="theKrM4011/cargo-cancel-audit"
 BIN_NAME="cargo-cancel-audit"
 INSTALL_DIR="${INSTALL_DIR:-${CARGO_HOME:-$HOME/.cargo}/bin}"
 

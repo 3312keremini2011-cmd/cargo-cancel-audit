@@ -5,7 +5,7 @@ Thank you for helping improve cancellation safety analysis for Rust and Tokio!
 ## Development Setup
 
 ```bash
-git clone https://github.com/3312keremini2011-cmd/cargo-cancel-audit
+git clone https://github.com/theKrM4011/cargo-cancel-audit
 cd cargo-cancel-audit
 cargo test --all-targets
 cargo clippy --all-targets -- -D warnings

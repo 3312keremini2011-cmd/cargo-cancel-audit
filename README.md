@@ -1,7 +1,7 @@
 # `cargo-cancel-audit`
 
-[![CI](https://github.com/3312keremini2011-cmd/cargo-cancel-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/3312keremini2011-cmd/cargo-cancel-audit/actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/3312keremini2011-cmd/cargo-cancel-audit)](https://github.com/3312keremini2011-cmd/cargo-cancel-audit/releases)
+[![CI](https://github.com/theKrM4011/cargo-cancel-audit/actions/workflows/ci.yml/badge.svg)](https://github.com/theKrM4011/cargo-cancel-audit/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/theKrM4011/cargo-cancel-audit)](https://github.com/theKrM4011/cargo-cancel-audit/releases)
 [![License: MIT OR Apache-2.0](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue.svg)](LICENSE-MIT)
 
 Deterministic static analyzer for **Tokio cancellation safety** in Rust. It detects direct and transitive (crate-local `async fn`) cancel-unsafe calls inside `tokio::select!`, `futures::select!` / `select_biased!`, `tokio::try_join!` / `futures::try_join!`, and `tokio::time::timeout` / `timeout_at` using `stable` Rust — no nightly compiler APIs, LLM, GPU, or network calls at runtime.
@@ -11,24 +11,24 @@ Deterministic static analyzer for **Tokio cancellation safety** in Rust. It dete
 ### Option 1: One-line installer (Linux / macOS, pre-built binary + SHA-256 check)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/3312keremini2011-cmd/cargo-cancel-audit/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/theKrM4011/cargo-cancel-audit/main/install.sh | sh
 ```
 
 ### Option 2: `cargo-binstall` (pre-built binary)
 
 ```bash
-cargo binstall --git https://github.com/3312keremini2011-cmd/cargo-cancel-audit cargo-cancel-audit
+cargo binstall --git https://github.com/theKrM4011/cargo-cancel-audit cargo-cancel-audit
 ```
 
 ### Option 3: Build from source via Cargo
 
 ```bash
-cargo install --git https://github.com/3312keremini2011-cmd/cargo-cancel-audit
+cargo install --git https://github.com/theKrM4011/cargo-cancel-audit
 ```
 
 ### Option 4: Download directly
 
-Grab pre-built archives (Linux x86_64, macOS Apple Silicon & Intel, Windows x86_64) and `.sha256` checksums from the [Releases](https://github.com/3312keremini2011-cmd/cargo-cancel-audit/releases) page.
+Grab pre-built archives (Linux x86_64, macOS Apple Silicon & Intel, Windows x86_64) and `.sha256` checksums from the [Releases](https://github.com/theKrM4011/cargo-cancel-audit/releases) page.
 
 ## Usage
 
